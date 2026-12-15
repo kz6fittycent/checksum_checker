@@ -106,6 +106,12 @@ jobs:
             exit 1
           fi
           git checkout --quiet "$commit"
+          if [[ ! -x packaging/build-deb.sh ]]; then
+            # Revisions built before the .deb packaging existed (1.1 and older).
+            echo "::notice::Revision ${rev} predates packaging/build-deb.sh - no .deb for it."
+            echo "url=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           deb="$(packaging/build-deb.sh)"
           version="$(git describe --tags --match 'v*' | sed 's/^v//' | cut -d- -f1)"
           tag="v${version}"
@@ -127,7 +133,7 @@ jobs:
         run: |
           gh issue comment "${ISSUE_NUMBER}" \
             --repo "${{ github.repository }}" \
-            --body "Revision(s) \`${REVISIONS}\` have been released to \`latest/stable\`. 🎉 The .deb is on ${DEB_URL}"
+            --body "Revision(s) \`${REVISIONS}\` have been released to \`latest/stable\`. 🎉${DEB_URL:+ The .deb is on ${DEB_URL}}"
 
       - name: Close the issue
         if: steps.parse.outputs.close-issue == 'true'
