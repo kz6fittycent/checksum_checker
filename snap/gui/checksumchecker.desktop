@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Checksum Checker
+GenericName=Checksum Checker
+Comment=Generate and verify file checksums
+Exec=checksumchecker
+Icon=${SNAP}/meta/gui/checksum_checker.png
+Terminal=false
+StartupNotify=true
+StartupWMClass=checksum_checker
+Categories=Utility;
+Keywords=checksum;hash;sha256;md5;verify;

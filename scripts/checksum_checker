@@ -7,14 +7,110 @@ from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QLineEdit, QComboBox, QLabel, QTextEdit, QFileDialog
 )
-from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QTextCharFormat, QColor
+from PyQt6.QtCore import Qt, QObject, pyqtSlot
+from PyQt6.QtGui import QTextCharFormat, QColor, QPalette
+from PyQt6.QtDBus import QDBusConnection, QDBusInterface, QDBusVariant
+
+# Name of the .desktop file this window belongs to, so the dock shows the
+# right icon: snapd installs the snap's as <snap>_<app>.desktop, the .deb
+# ships checksum_checker.desktop.
+SNAP = os.environ.get("SNAP_INSTANCE_NAME")
+DESKTOP_FILE = f"{SNAP}_checksumchecker" if SNAP else "checksum_checker"
+
+# Output colors that read well on each background.
+STATUS_COLORS = {
+    False: {"green": "#1a7f37", "red": "#cf222e"},
+    True: {"green": "#6fdd8b", "red": "#ff7b72"},
+}
+
+PORTAL = ("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+          "org.freedesktop.portal.Settings")
+
+
+def _unwrap(value):
+    while isinstance(value, QDBusVariant):
+        value = value.variant()
+    return value
+
+
+class SystemTheme(QObject):
+    """Follows the desktop's light/dark preference, live.
+
+    Asks Qt first (Qt 6.5+ reads it from the platform theme); when Qt can't
+    tell, reads org.freedesktop.appearance color-scheme from the desktop
+    portal (works in the snap too) and listens for changes to it.
+    """
+
+    def __init__(self, app, on_change):
+        super().__init__(app)
+        self.app, self.on_change = app, on_change
+        self.portal_dark = self._read_portal()
+        hints = app.styleHints()
+        if hasattr(hints, "colorSchemeChanged"):
+            hints.colorSchemeChanged.connect(lambda *_: self.apply())
+        QDBusConnection.sessionBus().connect(
+            PORTAL[0], PORTAL[1], PORTAL[2], "SettingChanged", self._portal_changed)
+
+    def _read_portal(self):
+        iface = QDBusInterface(*PORTAL, QDBusConnection.sessionBus())
+        if not iface.isValid():
+            return None
+        iface.setTimeout(1000)  # a stuck portal must not hold up startup
+        for method in ("ReadOne", "Read"):
+            reply = iface.call(method, "org.freedesktop.appearance", "color-scheme")
+            if reply.arguments():
+                return _unwrap(reply.arguments()[0]) == 1  # 1 = prefer dark
+        return None
+
+    @pyqtSlot(str, str, QDBusVariant)
+    def _portal_changed(self, namespace, key, value):
+        if (namespace, key) == ("org.freedesktop.appearance", "color-scheme"):
+            self.portal_dark = _unwrap(value) == 1
+            self.apply()
+
+    def is_dark(self):
+        # Qt.ColorScheme is Qt 6.5+; older PyQt6 (Debian 12 has 6.4) goes
+        # straight to the portal.
+        scheme = getattr(self.app.styleHints(), "colorScheme", lambda: None)()
+        if scheme is not None and scheme != Qt.ColorScheme.Unknown:
+            return scheme == Qt.ColorScheme.Dark
+        return bool(self.portal_dark)
+
+    def apply(self):
+        dark = self.is_dark()
+        self.app.setPalette(dark_palette() if dark else self.app.style().standardPalette())
+        self.on_change(dark)
+
+
+def dark_palette():
+    p = QPalette()
+    c = {
+        QPalette.ColorRole.Window: "#2b2b2b", QPalette.ColorRole.WindowText: "#e8e8e8",
+        QPalette.ColorRole.Base: "#1e1e1e", QPalette.ColorRole.AlternateBase: "#2b2b2b",
+        QPalette.ColorRole.Text: "#e8e8e8", QPalette.ColorRole.Button: "#383838",
+        QPalette.ColorRole.ButtonText: "#e8e8e8", QPalette.ColorRole.BrightText: "#ffffff",
+        QPalette.ColorRole.Highlight: "#2e9fdb", QPalette.ColorRole.HighlightedText: "#ffffff",
+        QPalette.ColorRole.ToolTipBase: "#383838", QPalette.ColorRole.ToolTipText: "#e8e8e8",
+        QPalette.ColorRole.PlaceholderText: "#8c8c8c", QPalette.ColorRole.Link: "#6cb6ff",
+        QPalette.ColorRole.Light: "#4a4a4a", QPalette.ColorRole.Midlight: "#404040",
+        QPalette.ColorRole.Mid: "#303030", QPalette.ColorRole.Dark: "#1a1a1a",
+        QPalette.ColorRole.Shadow: "#000000",
+    }
+    for role, color in c.items():
+        p.setColor(role, QColor(color))
+    for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText):
+        p.setColor(QPalette.ColorGroup.Disabled, role, QColor("#7a7a7a"))
+    return p
+
 
 class ChecksumCheckerWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Checksum Checker")
         self.setMinimumSize(600, 300)
+
+        self.dark = False
+        self.last_output = None
 
         # Initialize available algorithms
         self.algorithms = sorted(hashlib.algorithms_available)
@@ -163,21 +259,34 @@ class ChecksumCheckerWindow(QMainWindow):
 
     def set_output_text(self, text, color, icon):
         """Set the output text with specified color and icon."""
+        self.last_output = (text, color, icon)
         format = QTextCharFormat()
-        format.setForeground(QColor(color))
+        format.setForeground(QColor(STATUS_COLORS[self.dark].get(color, color)))
         self.output_text.setCurrentCharFormat(format)
         self.output_text.setText(f"{icon} {text}")
+
+    def set_dark(self, dark):
+        """Called when the desktop switches light/dark: recolor the output."""
+        self.dark = dark
+        if self.last_output:
+            self.set_output_text(*self.last_output)
 
     def reset_form(self):
         """Clear inputs and output for checking another file."""
         self.file_input.clear()
         self.checksum_input.clear()
         self.output_text.clear()
+        self.last_output = None
         self.algo_combo.setCurrentIndex(0)
 
 def main():
     app = QApplication(sys.argv)
+    app.setApplicationName("Checksum Checker")
+    app.setDesktopFileName(DESKTOP_FILE)
+    app.setStyle("Fusion")
     window = ChecksumCheckerWindow()
+    theme = SystemTheme(app, window.set_dark)
+    theme.apply()
     window.show()
     sys.exit(app.exec())
 

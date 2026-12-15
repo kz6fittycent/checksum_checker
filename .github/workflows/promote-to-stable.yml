@@ -14,6 +14,7 @@ on:
 
 permissions:
   issues: write
+  contents: write  # GitHub Release for the .deb
 
 env:
   SNAP_NAME: checksumchecker
@@ -78,15 +79,55 @@ jobs:
             snapcraft release "${SNAP_NAME}" "$rev" stable
           done
 
+      # The .deb for the same code: built from the commit the (first)
+      # promoted revision was built from (its snap-rev-<rev> tag, or the
+      # snap-revisions note for a security rebuild) and attached to the
+      # GitHub Release for its version (created if it doesn't exist yet).
+      - name: Checkout the released commit
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Build the .deb and publish it to the GitHub Release
+        id: deb
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REVISIONS: ${{ steps.parse.outputs.revisions }}
+        run: |
+          rev="${REVISIONS%%,*}"
+          git fetch --quiet origin "+refs/notes/snap-revisions:refs/notes/snap-revisions" 2>/dev/null || true
+          commit="$(git rev-parse --verify --quiet "refs/tags/snap-rev-${rev}^{commit}")" || \
+            commit="$(git notes --ref snap-revisions list 2>/dev/null | while read -r _ c; do
+                        git notes --ref snap-revisions show "$c" | grep -qx "snap-rev-${rev}" && { echo "$c"; break; }
+                      done || true)"
+          if [[ -z "$commit" ]]; then
+            echo "::error::No snap-rev-${rev} tag or note: don't know which commit to build the .deb from."
+            exit 1
+          fi
+          git checkout --quiet "$commit"
+          deb="$(packaging/build-deb.sh)"
+          version="$(git describe --tags --match 'v*' | sed 's/^v//' | cut -d- -f1)"
+          tag="v${version}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" "$deb" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$tag" "$deb" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "Checksum Checker ${tag}" \
+              --notes "Released to the Snap Store's \`latest/stable\` (revision ${REVISIONS}). The \`.deb\` below is the same code: \`sudo apt install ./$(basename "$deb")\`."
+          fi
+          echo "url=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url --jq .url)" >> "$GITHUB_OUTPUT"
+
       - name: Comment on the issue
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           REVISIONS: ${{ steps.parse.outputs.revisions }}
+          DEB_URL: ${{ steps.deb.outputs.url }}
         run: |
           gh issue comment "${ISSUE_NUMBER}" \
             --repo "${{ github.repository }}" \
-            --body "Revision(s) \`${REVISIONS}\` have been released to \`latest/stable\`. 🎉"
+            --body "Revision(s) \`${REVISIONS}\` have been released to \`latest/stable\`. 🎉 The .deb is on ${DEB_URL}"
 
       - name: Close the issue
         if: steps.parse.outputs.close-issue == 'true'

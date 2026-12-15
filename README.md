@@ -12,6 +12,7 @@ A simple desktop app for Linux that generates file checksums and checks a file a
 - **Verify** a file against an expected checksum, with a clear green match or red mismatch (showing both values).
 - 18 algorithms: SHA-256, SHA-512, SHA-1, SHA-224, SHA-384, SHA-512/224, SHA-512/256, SHA3-224/256/384/512, SHAKE-128/256, BLAKE2b, BLAKE2s, MD5, MD5-SHA1 and SM3.
 - Pick a file with the file browser or paste a path.
+- Follows your desktop's light or dark style, and switches along with it.
 
 ## Install
 
@@ -32,11 +33,13 @@ New builds go to the `candidate` channel first and reach `stable` once tested. T
 ### .deb (Ubuntu and Debian)
 
 1. Download the `.deb` from the [latest release](https://github.com/kz6fittycent/checksum_checker/releases/latest).
-2. Install it, plus PyQt6, which the package doesn't pull in:
+2. Install it (apt pulls in PyQt6 for you):
 
    ```bash
-   sudo apt install ./checksumchecker_1.1-1_all.deb python3-pyqt6
+   sudo apt install ./checksumchecker_*_all.deb
    ```
+
+   Each stable snap release gets a matching `.deb` on the releases page. It needs a distro with `python3-pyqt6` (Ubuntu 24.04 or newer, Debian 12 or newer).
 
 3. Start "Checksum Checker" from your app menu, or run `checksum_checker`.
 

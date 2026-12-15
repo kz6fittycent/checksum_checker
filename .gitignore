@@ -4,3 +4,4 @@ prime/
 stage/
 squashfs-root/
 __pycache__/
+dist/
