@@ -9,6 +9,12 @@ name: 🧪 Snap Builds
 on:
   push:
     branches: [ main ]
+    # Listing art and docs don't change the snap: no new candidate for them.
+    paths-ignore:
+      - 'store/**'
+      - 'README.md'
+      - 'LICENSE'
+      - '.github/FUNDING.yml'
   pull_request:
     branches: [ main ]
   # By hand (Actions tab -> Run workflow), from main: rebuilds and
