@@ -150,9 +150,26 @@ jobs:
       # from (it's the last v* tag, and main moves past it), so record
       # it: security-rebuild.yml rebuilds stable from this tag.
       - name: Record the commit this revision was built from
+        env:
+          REVISION: ${{ steps.upload.outputs.revision }}
         run: |
-          git tag "snap-rev-${{ steps.upload.outputs.revision }}" "${{ github.sha }}"
-          git push origin "snap-rev-${{ steps.upload.outputs.revision }}"
+          git tag "snap-rev-${REVISION}" "${{ github.sha }}"
+          git push origin "snap-rev-${REVISION}" && exit 0
+          # GitHub refuses the tag when main has moved on with different
+          # workflow files (the Actions token can't "create" workflows).
+          # Fall back to a note, which promote-to-stable.yml and
+          # security-rebuild.yml also read.
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3 4 5; do
+            git fetch --quiet origin "+refs/notes/snap-revisions:refs/notes/snap-revisions" 2>/dev/null || true
+            git notes --ref snap-revisions show "${{ github.sha }}" 2>/dev/null | grep -qx "snap-rev-${REVISION}" || \
+              git notes --ref snap-revisions append -m "snap-rev-${REVISION}" "${{ github.sha }}"
+            git push --quiet origin refs/notes/snap-revisions && exit 0
+            sleep $((attempt * 5))
+          done
+          echo "::error::Couldn't record snap-rev-${REVISION}. By hand: git tag snap-rev-${REVISION} ${{ github.sha }} && git push origin snap-rev-${REVISION}"
+          exit 1
 
   open-issue:
     needs: publish-candidate
