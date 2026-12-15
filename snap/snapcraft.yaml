@@ -34,7 +34,9 @@ contact: https://github.com/kz6fittycent/checksum_checker/issues
 issues: https://github.com/kz6fittycent/checksum_checker/issues
 source-code: https://github.com/kz6fittycent/checksum_checker
 icon: snap/gui/checksum_checker.png
-donation: https://www.patreon.com/kz6fittycent
+donation:
+  - https://ko-fi.com/kz6fittycent
+  - https://www.patreon.com/kz6fittycent
 
 platforms:
   amd64:
