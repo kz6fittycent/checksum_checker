@@ -25,6 +25,7 @@ description: |
 grade: stable
 confinement: strict
 license: MIT
+title: Checksum Checker
 base: core24
 compression: lzo
 
@@ -59,8 +60,9 @@ apps:
 
 parts:
   checksumchecker:
-    source: https://github.com/kz6fittycent/checksum_checker
-    source-type: git
+    # The checked-out commit (not GitHub's main): CI builds exactly what it
+    # tests, and security-rebuild.yml can rebuild an old release commit.
+    source: .
     plugin: python
     python-packages: 
       - PyQt6==6.5.0
@@ -73,7 +75,9 @@ parts:
       
     override-pull: |
       craftctl default
-      craftctl set version="$(git describe --tags | sed 's/^v//' | cut -d "-" -f1)"
+      # --match 'v*': the snap-rev-<revision> tags CI pushes must not become
+      # the version. -C: parts/ isn't inside the repo when building in LXD.
+      craftctl set version="$(git -C "$CRAFT_PROJECT_DIR" describe --tags --match 'v*' | sed 's/^v//' | cut -d "-" -f1)"
 
   launcher:
     plugin: dump
